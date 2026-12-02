@@ -634,6 +634,32 @@ def hcu_runtime_plugin() -> None:
         from hcu_adapter.bridges.vllm_scaled_mm import install as install_scaled_mm
 
         install_scaled_mm()
+        from hcu_adapter.bridges.vllm_w4a8_int8_pre_processed import (
+            install as install_w4a8_int8_pre_processed,
+        )
+
+        install_w4a8_int8_pre_processed()
+        from hcu_adapter.bridges.vllm_int8_linear_pre_processed import (
+            install as install_int8_linear_pre_processed,
+        )
+
+        install_int8_linear_pre_processed()
+        if Version(vllm_version).release[:2] == (0, 33):
+            from hcu_adapter.bridges.vllm_engram_checkpoint import (
+                install as install_engram_checkpoint,
+            )
+
+            install_engram_checkpoint()
+        from hcu_adapter.bridges.vllm_engram_meta_staging import (
+            install as install_engram_meta_staging,
+        )
+
+        install_engram_meta_staging()
+        from hcu_adapter.bridges.vllm_weight_cache_fingerprint import (
+            install as install_weight_cache_fingerprint,
+        )
+
+        install_weight_cache_fingerprint()
         if Version(vllm_version).release[:2] == (0, 33):
             from hcu_adapter.bridges.vllm_input_quant_lightop import (
                 install as install_input_quant_lightop,
@@ -668,6 +694,11 @@ def hcu_runtime_plugin() -> None:
         from hcu_adapter.bridges.vllm_minimax_abi import install as install_minimax_abi
 
         install_minimax_abi()
+        from hcu_adapter.bridges.vllm_weight_cache_daemon import (
+            install as install_weight_cache_daemon,
+        )
+
+        install_weight_cache_daemon()
         context = ExtensionContext(
             adapter_version=_installed_adapter_version(),
             vllm_version=vllm_version,

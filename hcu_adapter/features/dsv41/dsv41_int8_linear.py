@@ -34,6 +34,7 @@ from vllm.model_executor.layers.quantization.compressed_tensors.schemes.compress
 from vllm.model_executor.layers.quantization.compressed_tensors.triton_scaled_mm import (
     is_weak_contiguous,
 )
+from vllm.model_executor.utils import is_weights_pre_processed
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,10 @@ def _metadata_tensor(value, weight, shapes, dtype, name):
 class HcuDSV41Int8LinearMethod(CompressedTensorsLinearMethod):
     """Retain native CT loading/GEMM; accept one scoped exact quantization."""
 
+    # Weight cache IPC: the daemon runs the native CT transforms and exports
+    # the runtime-format tensors; this process rebuilds only Python-side state.
+    supports_pre_processed_weights = True
+
     def process_weights_after_loading(self, layer):
         # Native INT8 transpose is not idempotent, including when K == N.
         # Invalidate first: a failed or repeated finalize cannot enable M=0.
@@ -71,7 +76,12 @@ class HcuDSV41Int8LinearMethod(CompressedTensorsLinearMethod):
             layer._hcu_int8_empty_witness = None
             raise RuntimeError("CT INT8 postprocess cannot be repeated; reconstruct the layer")
         layer._hcu_int8_empty_state = "failed"
-        super().process_weights_after_loading(layer)
+        if not is_weights_pre_processed():
+            super().process_weights_after_loading(layer)
+        self._finalize_int8_witness(layer)
+
+    @staticmethod
+    def _finalize_int8_witness(layer):
         scheme = layer.scheme
         kernel = scheme.kernel
         if type(scheme) is CompressedTensorsW8A8Int8 and type(kernel) in (

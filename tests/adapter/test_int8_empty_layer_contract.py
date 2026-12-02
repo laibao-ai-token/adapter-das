@@ -27,6 +27,7 @@ from vllm.model_executor.layers.quantization.compressed_tensors.schemes import (
 from vllm.model_executor.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_int8 import (
     CompressedTensorsW8A8Int8,
 )
+from vllm.model_executor.utils import weights_already_processed
 
 K, N = 16, 6
 CALLS = []
@@ -186,3 +187,50 @@ def test_nonempty_replicated_still_delegates_native():
     expected = ((x.float() @ weight.float().t()) * scales.t()).to(x.dtype)
     assert torch.equal(out, expected)
     assert CALLS[before:] == ['quant', 'gemm']
+
+
+def test_supports_pre_processed_weights_declared():
+    """The weight-cache IPC gate requires the declaration on the method."""
+    assert owned.HcuDSV41Int8LinearMethod.supports_pre_processed_weights is True
+
+
+def test_pre_processed_skips_native_transform_and_builds_witness(monkeypatch):
+    """Under weights_already_processed, skip the native CT transform but
+    still rebuild the Python-side witness the empty-row apply path needs."""
+    native_calls = []
+
+    def _spy(self, layer):
+        native_calls.append(layer)
+
+    monkeypatch.setattr(
+        CompressedTensorsLinearMethod, "process_weights_after_loading", _spy
+    )
+
+    obj, _, _ = build("column", finalize=False)
+    assert not hasattr(obj, "_hcu_int8_empty_state")
+
+    with weights_already_processed():
+        obj.quant_method.process_weights_after_loading(obj)
+
+    assert native_calls == []
+    assert obj._hcu_int8_empty_state == "ready"
+    assert obj._hcu_int8_empty_witness is not None
+    assert obj._hcu_int8_empty_witness.weight is obj.weight
+
+
+def test_normal_mode_still_runs_native_transform(monkeypatch):
+    """Without the pre-processed context, the native CT transform still runs."""
+    native_calls = []
+
+    def _spy(self, layer):
+        native_calls.append(layer)
+
+    monkeypatch.setattr(
+        CompressedTensorsLinearMethod, "process_weights_after_loading", _spy
+    )
+
+    obj, _, _ = build("column", finalize=False)
+    obj.quant_method.process_weights_after_loading(obj)
+
+    assert len(native_calls) == 1
+    assert obj._hcu_int8_empty_state == "ready"
